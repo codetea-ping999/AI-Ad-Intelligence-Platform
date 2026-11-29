@@ -1,0 +1,191 @@
+openapi: 3.1.0
+info:
+  title: CodeTea Ad Intelligence API
+  version: 0.1.0
+  description: >-
+    Phase 0 contextual advertising prototype. No paid bidding, visitor profiling,
+    automated ad-spend changes, or advertiser self-service endpoints.
+servers:
+  - url: http://localhost:8000
+paths:
+  /healthz:
+    get:
+      operationId: health
+      tags: [health]
+      summary: Liveness probe
+      responses:
+        '200':
+          description: API is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /v1/serve:
+    get:
+      operationId: serve
+      tags: [delivery]
+      summary: Choose an approved contextual ad for a placement
+      parameters:
+        - in: query
+          name: placement_key
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Eligible advertisement and signed tracking token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServeResponse'
+        '204':
+          description: No eligible ad for this placement
+        '422':
+          description: Invalid placement key
+  /v1/events/impression:
+    post:
+      operationId: record_impression
+      tags: [tracking]
+      summary: Register a viewable ad impression, once per signed event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImpressionEvent'
+      responses:
+        '200':
+          description: Whether a new impression was stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventReceipt'
+        '400':
+          description: Invalid or expired tracking token
+        '404':
+          description: Creative or placement no longer exists
+  /v1/click/{tracking_token}:
+    get:
+      operationId: record_click
+      tags: [tracking]
+      summary: Record a click and redirect to the stored advertiser URL
+      parameters:
+        - in: path
+          name: tracking_token
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to validated HTTP(S) destination
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: Invalid or expired tracking token
+        '404':
+          description: Creative or placement no longer exists
+        '422':
+          description: Invalid creative destination URL
+  /v1/admin/campaigns/{campaign_id}/metrics:
+    get:
+      operationId: campaign_metrics
+      tags: [admin]
+      security:
+        - AdminApiKey: []
+      summary: Get aggregate campaign impressions, clicks and CTR
+      parameters:
+        - in: path
+          name: campaign_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Aggregate campaign metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignMetrics'
+        '401':
+          description: Missing or incorrect administrator key
+        '404':
+          description: Campaign not found
+components:
+  securitySchemes:
+    AdminApiKey:
+      type: apiKey
+      in: header
+      name: X-Admin-API-Key
+      description: Development-only administrator key; replace with scoped RBAC before multi-tenant beta.
+  schemas:
+    AdCreative:
+      type: object
+      required: [id, headline, body, image_url, destination_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        headline:
+          type: string
+        body:
+          type: string
+        image_url:
+          type: [string, 'null']
+        destination_url:
+          type: string
+          format: uri
+    ServeResponse:
+      type: object
+      required: [impression_id, creative, impression_url, click_url, tracking_token]
+      properties:
+        impression_id:
+          type: string
+          format: uuid
+        creative:
+          $ref: '#/components/schemas/AdCreative'
+        impression_url:
+          type: string
+          example: /v1/events/impression
+        click_url:
+          type: string
+          example: /v1/click/SIGNED_TOKEN
+        tracking_token:
+          type: string
+          description: Signed token with a 24-hour validity period
+    ImpressionEvent:
+      type: object
+      required: [tracking_token]
+      properties:
+        tracking_token:
+          type: string
+    EventReceipt:
+      type: object
+      required: [recorded]
+      properties:
+        recorded:
+          type: boolean
+          description: false for duplicate impressions
+    CampaignMetrics:
+      type: object
+      required: [campaign_id, impressions, clicks, ctr]
+      properties:
+        campaign_id:
+          type: string
+        impressions:
+          type: integer
+          minimum: 0
+        clicks:
+          type: integer
+          minimum: 0
+        ctr:
+          type: number
+          description: Percentage (0 to 100)

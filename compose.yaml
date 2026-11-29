@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ad_platform
+      POSTGRES_USER: ad_platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ad_platform -d ad_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      AD_DATABASE_URL: postgresql+psycopg://ad_platform:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/ad_platform
+      AD_TRACKING_SECRET: ${AD_TRACKING_SECRET:?Set AD_TRACKING_SECRET in .env}
+      AD_ADMIN_API_KEY: ${AD_ADMIN_API_KEY:?Set AD_ADMIN_API_KEY in .env}
+      AD_ALLOWED_ORIGINS: ${AD_ALLOWED_ORIGINS:-http://localhost:3000}
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:
